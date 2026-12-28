@@ -1,0 +1,69 @@
+# Module Bot 1.0.0
+
+A fresh Node.js 22 / discord.js / PostgreSQL bot, designed for four specifically configured Module SMP Discord servers. One application, one Railway service, one PostgreSQL database. No legacy template or destructive reset command. No automatic import of old Star Guard data.
+
+## 1. Discord Developer Portal
+* Name the application and bot **Module Bot**. Discord manages its integration role name.
+* In Bot, enable **Server Members Intent** and **Message Content Intent** (for whitelist-channel messages).
+* Invite the new bot into all four servers with the scopes `bot` and `applications.commands`. Grant Manage Roles, Manage Channels, View Channels, Read Message History, Send Messages, Embed Links, Attach Files, Manage Messages, Connect, Speak, Video, Move Members, Moderate Members, Kick Members, Ban Members. The server owner must place the bot integration role above its managed staff and member roles. Administrator is not required for the bot.
+* For ownership-only evaluation privacy, do not grant Administrator to other roles in the staff guild, including other bots. Discord's server owner always has access; the actual guild owner must be one of the two configured owner accounts. The bot checks privacy before posting evaluations.
+* Both configured ownership accounts should join all four guilds before setup. Enable Discord Developer Mode (User Settings → Advanced), then copy each server's ID and both owner user IDs.
+
+## 2. GitHub / Railway
+Extract the ZIP and upload its **contents** to the root of your GitHub repository, including package.json, all .mjs files, and .env.example. Do not upload a real .env file, token, or database credential.
+
+In Railway create a project, add a PostgreSQL service, and deploy the GitHub repository as a service. Use one replica and Node.js 22+. Start command: `npm start`. Set the following service variables (not the Postgres service variables):
+
+```dotenv
+DISCORD_TOKEN=your_new_bot_token
+DATABASE_URL=${{Postgres.DATABASE_URL}}
+PUBLIC_GUILD_ID=your_public_server_id
+INTERVIEW_GUILD_ID=your_interview_server_id
+STAFF_GUILD_ID=your_staff_server_id
+PRIVATE_GUILD_ID=your_private_smp_server_id
+OWNER_ID=your_discord_user_id
+CO_OWNER_ID=your_co_owners_user_id
+MINECRAFT_BRIDGE_TOKEN=your_64_character_lowercase_hex_secret
+WHITELIST_CHANNEL_ENABLED=true
+INTERVIEW_INVITE=https://discord.gg/xnPkd6yr9
+PRIVATE_INVITE=https://discord.gg/yg6T4SnD9D
+STAFF_INVITE=https://discord.gg/MjYmaF2bA
+```
+
+If the database service is named differently, use its actual reference. The bridge token can be generated with `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"` or PowerShell:
+```powershell
+$b = New-Object byte[] 32
+$r = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+$r.GetBytes($b); $r.Dispose()
+[BitConverter]::ToString($b).Replace('-', '').ToLowerInvariant()
+```
+
+Optional Minecraft dashboard: generate the service's public domain under Railway Networking. Set `DASHBOARD_URL=https://YOUR-DOMAIN.up.railway.app`, `DISCORD_CLIENT_ID` (application ID), and `DISCORD_CLIENT_SECRET` (OAuth2 client secret, not bot token). Add `https://YOUR-DOMAIN.up.railway.app/callback` as a redirect in the Developer Portal OAuth2 settings. The URL must include HTTPS. Railway supplies PORT; the app defaults to 3000. Dashboard access is ownership-only and covers Minecraft monitoring/whitelist, not the old full Star Guard public settings dashboard.
+
+## 3. First setup
+With the actual server owner (who must be OWNER_ID or CO_OWNER_ID), run `/module setup confirm:SETUP` in each guild, in this order: Staff → Interview → Public → Private. The bot creates only its own designated channels and roles, tracks their IDs, and refreshes those assets on rerun; it does not delete or repurpose previous unrelated channels. Use empty servers where possible; review existing roles and permissions before inviting members. Stop the old bot from processing applications and whitelist jobs. All four templates must be ready for cross-server workflows. Re-run setup if partially interrupted; do not run setup while an interview is active.
+
+Public: video and streamer SMP forms, Helper and Partner Manager staff forms, requirements, merged rules, application status, partnerships, public VC, tickets and restricted review records. No written or creator applications.
+Interview: read-only applicant text channels, a silent waiting room (no speaking/video), two-person Current Interview, restricted application records, FIFO order. Staff use Ready for Interview, then `/interview move` to move the current applicant, `/interview questions` for the voice interview guide, then Accept/Deny. Denial requires a reason. Applicant DMs may fail if the recipient blocks DMs; `/application status` and `/application acknowledge` in the public server provide a recovery path. Applicants acknowledge rules before role access. Staff go to the staff invite, SMP applicants to the private invite.
+Staff: responsibilities, quotas, management, ownership-only evaluation and promotion/demotion records. Every enrolled non-owner staff member gets one refreshed evaluation embed. Staff ranks: Partner Manager (separate track), Helper → Trial Moderator → Moderator → Trial Administrator → Administrator → Head Administrator. Owners are exempt.
+Private: announcements, information, events, kits, whitelist, recipes, polls, inactivity-excuses, general, General VC. SMP members only type in general, inactivity-excuses, and whitelist (and use General VC). No staff chat channels outside the staff guild.
+
+## 4. Staff and quota operation
+Use `/staff enroll member rank` in the staff guild for already-approved existing staff. Use `/module admit member confirm:ADMIT` for already-approved existing SMP members; `/module sync member` queues access refresh. The bot only manages roles it created; manually review or retire legacy roles. New successful applications create access records automatically after rule acknowledgment. Users joining a configured guild or running `/module access` can refresh authorized roles. Owner/Co-Owner access uses exact configured IDs, not role names.
+
+Ticket claim and transfer assignments are logged, and completed tickets, application reviews, interviews and linked Minecraft playtime contribute to weekly evaluations. Duties that cannot be objectively read from Discord or the Minecraft bridge, such as training, meetings, partnerships, reports, and escalations, are owner-recorded via `/quota adjust`. Use `/quota exempt` for excused absences, and `/quota view`, `/quota history`, `/quota refresh` to inspect. Weeks roll over Monday in America/Chicago. First partial weeks and unavailable playtime signals are exempted as appropriate. Three consecutive successful evaluated weeks triggers a promotion proposal for ownership approval; promotion preserves strikes. A missed week adds one strike and resets the streak. Three strikes trigger a one-rank demotion and reset strikes. For entry-level and separate Partner Manager ranks, ownership receives a removal proposal instead of automatic removal. No quotas for punishments.
+
+## 5. Minecraft bridge
+Keep the existing Star Guard Private Paper bridge plugin (protocol compatible) or build the included source with Maven using a JDK appropriate for your Paper version. The plugin still has the old StarGuardPrivateBridge name. Do not run two bridge copies. Generate the Railway public domain and update the installed bridge plugin's config.yml:
+```yaml
+bridge-url: "https://YOUR-DOMAIN.up.railway.app/minecraft/bridge"
+bridge-token: "SAME_64_CHARACTER_MINECRAFT_BRIDGE_TOKEN"
+heartbeat-seconds: 20
+```
+Restart Minecraft. In the private Discord run `/minecraft status` to check the heartbeat. `/minecraft link` gives a one-time code to enter in-game using `/starlink CODE`. `/minecraft stats` displays linked statistics. Members can post their exact Java username in the managed whitelist channel; the bot queues a request and only confirms after the game server verifies the change. The database starts fresh, so old links must be created again. Existing actual Minecraft whitelist entries are not deleted.
+
+## 6. Other commands
+`/application open` and `/application close` (ownership, public), `/application status`, `/application acknowledge`, `/interview queue`, `/interview move`, `/interview questions`, `/panel channel content` (ownership), `/dashboard` (configured web URL), `/moderation warn|timeout|kick|ban` (individual actions with permission checks), `/ticket transfer` (claimant/ownership). Support tickets are created from the public panel and closed as read-only archives. Content for kits, recipes, server mods and server-specific announcements can be posted with /panel.
+
+## Verification and scope
+Run `npm run check` and `npm test`. These cover syntax and pure policy/permission checks, not a live four-guild Discord or PostgreSQL deployment. Test first in empty or controlled guilds, using separate applicant and staff test accounts. Start with form submission, denial, FIFO interview, voice permissions, acknowledgment, role synchronization, quota privacy, and Minecraft heartbeat. The bot is purpose-built for the agreed Module setup; it does not reproduce all legacy Star Guard commands, templates, or dashboards.
