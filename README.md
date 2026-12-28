@@ -1,4 +1,4 @@
-# Module Bot 1.0.2
+# Module Bot 1.0.5
 
 A fresh Node.js 22 / discord.js / PostgreSQL bot, designed for four specifically configured Module SMP Discord servers. One application, one Railway service, one PostgreSQL database. No legacy template or destructive reset command. No automatic import of old Star Guard data.
 
@@ -75,3 +75,15 @@ Run /module diagnose as configured ownership in each affected guild. It lists th
 
 ## Permission audit (1.0.2)
 Run /permission check in any configured server as the configured Owner or Co-Owner. Select scope: All four servers to audit the full Module network. An ephemeral summary and a readable text report identify drift in managed role permission bits, role hierarchy, missing roles/channels, channel and category overwrites, the interview user limit, elevated unmanaged roles, and actual per-role typing and voice access. The audit does not modify anything, compare individual members with combined roles, or audit dynamic ticket channels. It compares the existing template as designed, not new permissions that have not been approved. Keep the same Railway variables and database when upgrading.
+
+
+## Permission repair (1.0.3)
+Run /permission check first, then /permission fix confirm:FIX in one configured guild or /permission fix confirm:FIX scope:All four servers. Only the configured Owner or Co-Owner may run it. It restores the exact template permission bits for existing managed roles, role rank order where safe, channel/category overwrites and the two-member interview limit. Custom permission overwrites on managed channels may be replaced, so check the report before confirming. The bot rechecks permissions afterward and attaches a detailed report of repairs and remaining issues. It never deletes channels or roles, changes unrelated roles or @everyone's server-level permissions, replaces the bot's role, or recreates missing resources. Move the bot role higher manually if necessary, and run /module setup for missing resources. Active interview permissions and categories with unrelated synced children are protected. Retain your Railway variables and database.
+
+
+## Public accepted applications (1.0.4)
+Run /application accepted-channel channel:#accepted-members in the public server as configured ownership. Optionally supply message with {member} and {type} placeholders and choose types:SMP only (default), Staff only, or Both. The selected existing text/announcement channel must be visible to Community Member or @everyone, and the bot must have View Channel and Send Messages there. The bot posts and pings the accepted member after a final interview acceptance; as of 1.0.5, consented submitted answers are included, while denial reasons, interview notes and known private invite links are excluded. Staff announcements are opt-in. Results from before configuration are not reposted. /application accepted-disable turns future announcements off. Reconfiguring or disabling cancels unsent announcements; failed deliveries retry up to ten times. Private applicant DMs and rule acknowledgment remain unchanged. Existing database and Railway variables are retained.
+
+
+## Accepted application embeds (1.0.5)
+The existing /application accepted-channel setting now posts the submitted questions and answers as a green accepted-application embed, with the configured acceptance message and applicant ping. Before opening any new form, applicants receive a clear notice and must agree that their answers may be published if they pass the final interview. Existing pending applications can opt in using /application publish-consent confirm:PUBLIC, before final acceptance. Older applications without consent receive only a generic acceptance announcement, not a public copy of their answers. The embed excludes reviewer details, interview notes, denial reasons and known private invite links; applicants should avoid entering personal information, credentials or other sensitive data. Configure Embed Links permission in the selected public acceptance channel. No new Railway variables are needed; the database upgrade adds a consent field automatically.

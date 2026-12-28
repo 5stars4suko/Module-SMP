@@ -1,3 +1,4 @@
+import {initAcceptedAnnouncements,addAcceptedCommands,configureAccepted,queueAccepted,deliverAccepted} from './accepted-announcements.mjs';
 import {ActionRowBuilder,ButtonBuilder,ButtonStyle,ModalBuilder,TextInputBuilder,TextInputStyle,SlashCommandBuilder,PermissionFlagsBits as P} from 'discord.js';
 import {forms,formValid,questions,helperQuestions,partnerQuestions} from './policy.mjs';
 import {row,rows,tx,embed,quiet,eph,authorization,channelFor,getLayout,saveLayout,guildType,isOwner,requireOwner,enqueueSync,syncMember,syncAll} from './core.mjs';
@@ -8,14 +9,14 @@ const head=(db)=>row(db,"SELECT * FROM mb_apps WHERE status IN ('queued','ready'
 const label=a=>forms[a.kind]?.label??a.kind;
 const credit=(db,actor,metric,source)=>db.query('INSERT INTO mb_events(actor,metric,amount,source) VALUES($1,$2,1,$3) ON CONFLICT(source) DO NOTHING',[actor,metric,source]);
 const notice=(db,id,kind)=>db.query('INSERT INTO mb_notices(app_id,kind) VALUES($1,$2) ON CONFLICT(app_id,kind) DO UPDATE SET delivered=false,attempts=0,next_at=now()',[id,kind]);
-export async function initApplications(db){await db.query(`CREATE TABLE IF NOT EXISTS mb_notices(id bigserial PRIMARY KEY,app_id bigint NOT NULL,kind text NOT NULL,delivered boolean NOT NULL DEFAULT false,attempts int NOT NULL DEFAULT 0,next_at timestamptz DEFAULT now(),UNIQUE(app_id,kind)); ALTER TABLE mb_apps ADD COLUMN IF NOT EXISTS pub_signature text; ALTER TABLE mb_apps ADD COLUMN IF NOT EXISTS interview_signature text;`);}
+export async function initApplications(db){await db.query(`CREATE TABLE IF NOT EXISTS mb_notices(id bigserial PRIMARY KEY,app_id bigint NOT NULL,kind text NOT NULL,delivered boolean NOT NULL DEFAULT false,attempts int NOT NULL DEFAULT 0,next_at timestamptz DEFAULT now(),UNIQUE(app_id,kind)); ALTER TABLE mb_apps ADD COLUMN IF NOT EXISTS pub_signature text; ALTER TABLE mb_apps ADD COLUMN IF NOT EXISTS interview_signature text;`);await initAcceptedAnnouncements(db);}
 export function appCommands(){
  return [
-  new SlashCommandBuilder().setName('application').setDescription('Check or manage Module applications')
+  addAcceptedCommands(new SlashCommandBuilder().setName('application').setDescription('Check or manage Module applications')
    .addSubcommand(s=>s.setName('status').setDescription('View your latest application privately'))
    .addSubcommand(s=>s.setName('acknowledge').setDescription('Acknowledge rules after passing your interview'))
    .addSubcommand(s=>s.setName('open').setDescription('Open new public applications (ownership)'))
-   .addSubcommand(s=>s.setName('close').setDescription('Close new public applications (ownership)')),
+   .addSubcommand(s=>s.setName('close').setDescription('Close new public applications (ownership)'))),
   new SlashCommandBuilder().setName('interview').setDescription('Manage the ordered voice interview queue').setDMPermission(false)
    .addSubcommand(s=>s.setName('queue').setDescription('Show the next approved applicants (staff)'))
    .addSubcommand(s=>s.setName('move').setDescription('Move the ready applicant from waiting to the current interview'))
@@ -23,8 +24,8 @@ export function appCommands(){
    .addSubcommand(s=>s.setName('questions').setDescription('View the question guide for the current voice interview'))
  ];
 }
-function formModal(kind){
- const f=forms[kind];return new ModalBuilder().setTitle(f.label+' Application').setCustomId('mb:submit:'+kind).addComponents(...f.fields.map(([key,label,placeholder],n)=>ar(new TextInputBuilder().setCustomId(key).setLabel(label).setPlaceholder(placeholder).setRequired(true).setStyle(n>=3||f.group==='staff'?TextInputStyle.Paragraph:TextInputStyle.Short).setMaxLength(key==='ign'?16:n>=3||f.group==='staff'?700:400))));
+function formModal(kind,userId){
+ const f=forms[kind];return new ModalBuilder().setTitle(f.label+' Application').setCustomId('mb:submit:'+kind+(userId?':'+userId:'')).addComponents(...f.fields.map(([key,label,placeholder],n)=>ar(new TextInputBuilder().setCustomId(key).setLabel(label).setPlaceholder(placeholder).setRequired(true).setStyle(n>=3||f.group==='staff'?TextInputStyle.Paragraph:TextInputStyle.Short).setMaxLength(key==='ign'?16:n>=3||f.group==='staff'?700:400))));
 }
 function recordPayload(a,stage,isHead=false){
  const f=forms[a.kind],done=['denied','accepted_pending_ack','accepted'].includes(a.status);
@@ -73,7 +74,7 @@ async function review(ctx,i,stage,action,id,reason){
   if(action==='accept'&&current.status!=='ready')throw Error('Call the applicant for their interview first.');
   if(!['ready','queued'].includes(current.status))throw Error('Application already decided.');
   if(action==='deny'&&(!reason||reason.trim().length<5||reason.length>1000))throw Error('A denial reason is required.');
-  if(action==='accept')await c.query("UPDATE mb_apps SET status='accepted_pending_ack',final_by=$2,final_at=now() WHERE id=$1",[id,i.user.id]);
+  if(action==='accept'){await c.query("UPDATE mb_apps SET status='accepted_pending_ack',final_by=$2,final_at=now() WHERE id=$1",[id,i.user.id]);await queueAccepted(c,ctx.env,current);}
   else await c.query("UPDATE mb_apps SET status='denied',final_by=$2,final_at=now(),reason=$3 WHERE id=$1",[id,i.user.id,reason.trim()]);
   if(current.status==='ready'){
    // Credit the assigned interviewer; closing actor remains in the audit record.
@@ -137,6 +138,16 @@ export async function handleApplications(ctx,i){
  if(i.isChatInputCommand()&&i.commandName==='interview'){await handleInterviewCommand(ctx,i);return true;}
  if(i.isChatInputCommand()&&i.commandName==='application'){
   const sub=i.options.getSubcommand();
+  if(['accepted-channel','accepted-disable'].includes(sub)){await configureAccepted(ctx,i,sub);return true;}
+  if(sub==='publish-consent'){
+   if(i.guildId!==ctx.env.ids.public)throw Error('Use this command in the public server.');
+   if(i.options.getString('confirm',true)!=='PUBLIC')throw Error('Type PUBLIC to consent to posting your submitted answers if accepted.');
+   await i.deferReply({flags:eph});
+   const updated=await tx(ctx.db,'module:application-queue',async c=>row(c,"UPDATE mb_apps SET public_consent=true WHERE applicant=$1 AND status IN ('submitted','queued','ready') RETURNING id",[i.user.id]));
+   if(!updated)throw Error('No pending application to consent for.');
+   await i.editReply('Publication consent saved. If accepted and configured for announcements, your submitted application answers may be publicly posted. Your interview and private invite remain private.');
+   return true;
+  }
   if(['open','close'].includes(sub)){
    requireOwner(ctx.env,i);if(i.guildId!==ctx.env.ids.public)throw Error('Use this in the public server.');
    await i.deferReply({flags:eph});const cfg=await getLayout(ctx.db,i.guildId);if(!cfg)throw Error('Run /module setup first.');
@@ -163,14 +174,20 @@ export async function handleApplications(ctx,i){
   if(!i.guildId)throw Error('Use this inside the server.');
   await i.deferReply({flags:eph});await syncMember(ctx,i.guild,i.user.id);await i.editReply('Access checked against your verified application and staff records.');return true;
  }
- if(verb==='form'||verb==='submit'){
+ if(['form','form-consent','submit'].includes(verb)){
   if(i.guildId!==ctx.env.ids.public||!Object.hasOwn(forms,x))throw Error('Only Video, Streamer, Helper and Partner Manager applications are accepted.');
   const cfg=await getLayout(ctx.db,i.guildId);if(!cfg||cfg.applicationsOpen===false||i.channelId!==cfg.channels.apply)throw Error('Applications are closed or this is not the application channel.');
   if(verb==='form'&&i.isButton()){
    if(i.message.id!==(forms[x].group==='smp'?cfg.messages['apply-smp']:cfg.messages['apply-staff']))throw Error('Use the current application panel.');
-   await i.showModal(formModal(x));return true;
+   await i.reply({content:'**Application publication notice:** If you pass your interview and public acceptance announcements are enabled for this application type, your submitted questions and answers may be posted publicly. Do not include private contact information, passwords, private invite links, or other sensitive details. Interview records and private invites are not published. Continue only if you agree.',components:[ar(btn('form-consent:'+x+':'+i.user.id,'I agree — open application',ButtonStyle.Success))],flags:eph,allowedMentions:quiet});return true;
+  }
+  if(verb==='form-consent'&&i.isButton()){
+   if(y!==i.user.id||i.message.author.id!==ctx.client.user.id)throw Error('This publication consent prompt belongs to another applicant.');
+   await i.showModal(formModal(x,i.user.id));return true;
   }
   if(verb!=='submit'||!i.isModalSubmit())throw Error('Invalid action.');
+  if(y&&y!==i.user.id)throw Error('This application form belongs to another applicant.');
+  const publicConsent=y===i.user.id;
   await i.deferReply({flags:eph});
   await channelFor(ctx,'public','application-review');
   const answers=Object.fromEntries(forms[x].fields.map(([key])=>[key,i.fields.getTextInputValue(key).trim()]));formValid(x,answers);
@@ -180,9 +197,9 @@ export async function handleApplications(ctx,i){
    if(forms[x].group==='staff'&&await row(c,'SELECT 1 FROM mb_staff WHERE user_id=$1 AND active=true',[i.user.id]))throw Error('You already have an active staff position.');
    if(await row(c,"SELECT 1 FROM mb_apps WHERE applicant=$1 AND status IN ('submitted','queued','ready','accepted_pending_ack')",[i.user.id]))throw Error('You already have an active application.');
    const recent=await row(c,"SELECT 1 FROM mb_apps WHERE applicant=$1 AND created>now()-interval '10 minutes'",[i.user.id]);if(recent)throw Error('Please wait ten minutes between applications.');
-   return row(c,'INSERT INTO mb_apps(applicant,kind,answers) VALUES($1,$2,$3) RETURNING id',[i.user.id,x,answers]);
+   return row(c,'INSERT INTO mb_apps(applicant,kind,answers,public_consent) VALUES($1,$2,$3,$4) RETURNING id',[i.user.id,x,answers,publicConsent]);
   });
-  await i.editReply('Application #'+a.id+' submitted. Staff will review it privately.');return true;
+  await i.editReply('Application #'+a.id+' submitted. Staff will review it privately; if accepted, your answers may be published according to the acceptance channel settings.');return true;
  }
  if(['review','final'].includes(verb)&&i.isButton()){await review(ctx,i,verb,x,y);return true;}
  if(verb==='denial'&&i.isModalSubmit()){await review(ctx,i,x,'deny',y,i.fields.getTextInputValue('reason'));return true;}
@@ -221,6 +238,7 @@ export async function applicationWorker(ctx){
    try{const u=await ctx.client.users.fetch(a.applicant);await u.send({...dmPayload(ctx,a,n.kind),allowedMentions:quiet});await ctx.db.query('UPDATE mb_notices SET delivered=true WHERE id=$1',[n.id]);}
    catch(e){await ctx.db.query("UPDATE mb_notices SET attempts=attempts+1,next_at=now()+interval '1 minute' WHERE id=$1",[n.id]);console.error('Applicant DM not delivered',e.code||'error');}
   }
+  await deliverAccepted(ctx).catch(e=>console.error('Public acceptance delivery',e.message||e.code));
  }finally{busy=false;}
 }
 async function updateRecord(ctx,a,stage,first){
