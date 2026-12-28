@@ -1,4 +1,4 @@
-# Module Bot 1.0.0
+# Module Bot 1.0.1
 
 A fresh Node.js 22 / discord.js / PostgreSQL bot, designed for four specifically configured Module SMP Discord servers. One application, one Railway service, one PostgreSQL database. No legacy template or destructive reset command. No automatic import of old Star Guard data.
 
@@ -67,3 +67,7 @@ Restart Minecraft. In the private Discord run `/minecraft status` to check the h
 
 ## Verification and scope
 Run `npm run check` and `npm test`. These cover syntax and pure policy/permission checks, not a live four-guild Discord or PostgreSQL deployment. Test first in empty or controlled guilds, using separate applicant and staff test accounts. Start with form submission, denial, FIFO interview, voice permissions, acknowledgment, role synchronization, quota privacy, and Minecraft heartbeat. The bot is purpose-built for the agreed Module setup; it does not reproduce all legacy Star Guard commands, templates, or dashboards.
+
+
+## Role synchronization troubleshooting (1.0.1)
+Run /module diagnose as configured ownership in each affected guild. It lists the bot's actual highest role, Manage Roles availability, exact live Administrator roles (name and ID), and tracked roles that cannot be assigned. Failed synchronization in one guild no longer prevents other guilds from completing. The worker retries failed guilds and rotates pending users. It never silently grants Administrator or changes role hierarchy. If a tracked role was removed, rerun /module setup in that guild after correcting hierarchy; it creates a replacement only for missing managed assets. Staff evaluation privacy checks use freshly fetched roles, and report exact blockers; only the actual Module Bot integration role is exempt. Use the same Railway database and variables when upgrading; do not re-enroll staff.

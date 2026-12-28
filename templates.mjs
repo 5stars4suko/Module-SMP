@@ -77,13 +77,13 @@ export async function setupTemplate(ctx,g){
  if(locks.has(g.id))throw Error('Setup is already running.');
  locks.add(g.id);
  try{
-  await g.roles.fetch();await g.channels.fetch();
-  const me=await g.members.fetchMe();
+  const liveRoles=await g.roles.fetch();await g.channels.fetch();
+  const me=await g.members.fetchMe({force:true});
   if(!me.permissions.has(P.ManageRoles|P.ManageChannels))throw Error('Module Bot needs Manage Roles and Manage Channels.');
   const cfg=await getLayout(ctx.db,g.id)??{roles:{},categories:{},channels:{},messages:{},applicationsOpen:true};cfg.roles??={};cfg.categories??={};cfg.channels??={};cfg.messages??={};
   const save=()=>saveLayout(ctx.db,g.id,type,cfg);await save();
   for(const name of layout[type].roles){
-   let role=g.roles.cache.get(cfg.roles[name]);
+   let role=liveRoles.get(cfg.roles[name]);
    if(role&&!role.editable)throw Error('Tracked role is missing bot hierarchy: '+name);
    if(!role){
     role=await g.roles.create({name,color:colors[name]??0x9466ed,permissions:basePerms(name),reason:'Module Bot managed template'});

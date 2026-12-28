@@ -1,7 +1,7 @@
 import 'dotenv/config';
 import pg from 'pg';
 import {Client,GatewayIntentBits as I,Events,SlashCommandBuilder,PermissionFlagsBits as P,MessageFlags,ChannelType as C} from 'discord.js';
-import {readConfig,guildType,requireOwner,isOwner,initCore,getLayout,enqueueSync,syncMember,syncAll,row,rows,quiet,eph,channelFor,embed,roleState} from './core.mjs';
+import {readConfig,guildType,requireOwner,isOwner,initCore,getLayout,enqueueSync,syncMember,syncAll,diagnoseRoles,row,rows,quiet,eph,channelFor,embed,roleState} from './core.mjs';
 import {initMinecraft,minecraftCommand,handleMinecraft,linkCode,statusText,playerStatsText} from './minecraft.mjs';
 import {initWhitelistChannel,whitelistChannelEnabled,handleWhitelistMessage,startWhitelistNotifications} from './whitelist-channel.mjs';
 import {initTickets,handleTicket,ticketChannelDeleted} from './tickets.mjs';
@@ -18,6 +18,7 @@ const ctx={env,db,client};
 const moduleCommand=new SlashCommandBuilder().setName('module').setDescription('Module Bot server setup and access').setDMPermission(false)
  .addSubcommand(s=>s.setName('setup').setDescription('Create this configured server template (server owner)').addStringOption(o=>o.setName('confirm').setDescription('Type SETUP to confirm').setRequired(true)))
  .addSubcommand(s=>s.setName('access').setDescription('Refresh your authorized role access'))
+ .addSubcommand(s=>s.setName('diagnose').setDescription('Check live role hierarchy and Administrator permissions (ownership)'))
  .addSubcommand(s=>s.setName('sync').setDescription('Synchronize approved roles for one member (ownership)').addUserOption(o=>o.setName('member').setDescription('Member').setRequired(true)))
  .addSubcommand(s=>s.setName('admit').setDescription('Register an already approved SMP member (ownership)').addUserOption(o=>o.setName('member').setDescription('Member').setRequired(true)).addStringOption(o=>o.setName('confirm').setDescription('Type ADMIT after verifying acceptance').setRequired(true)));
 const panelCommand=new SlashCommandBuilder().setName('panel').setDescription('Post a configurable information panel in a managed channel').setDMPermission(false)
@@ -44,6 +45,8 @@ async function ownerTools(i,type){
    requireOwner(env,i);if(i.guild.ownerId!==i.user.id)throw Error('The actual server owner must run template setup.');if(i.options.getString('confirm',true)!=='SETUP')throw Error('Type SETUP to confirm.');
    await i.editReply('Creating or refreshing the managed '+type+' template. Unrelated resources will not be deleted.');
    const result=await setupTemplate(ctx,i.guild);await i.editReply(result);
+  }else if(sub==='diagnose'){
+   requireOwner(env,i);await i.editReply({content:(await diagnoseRoles(ctx,i.guild)).slice(0,1950),allowedMentions:quiet});
   }else if(sub==='access'){
    await syncMember(ctx,i.guild,i.user.id);await i.editReply('Verified application and staff access synchronized.');
   }else{
@@ -136,7 +139,7 @@ let syncing=false;
 async function syncWorker(){
  if(syncing||!client.isReady())return;syncing=true;
  try{for(const r of await rows(db,'SELECT user_id,requested::text AS request_key FROM mb_sync_pending ORDER BY requested LIMIT 10')){
-  try{await syncAll(ctx,r.user_id);await db.query('DELETE FROM mb_sync_pending WHERE user_id=$1 AND requested=$2',[r.user_id,r.request_key]);}catch(e){console.error('Role sync pending',e.code||e.message);}
+  try{await syncAll(ctx,r.user_id);await db.query('DELETE FROM mb_sync_pending WHERE user_id=$1 AND requested=$2',[r.user_id,r.request_key]);}catch(e){console.error('Role sync pending for '+r.user_id,e.message||e.code);await db.query('UPDATE mb_sync_pending SET requested=now() WHERE user_id=$1 AND requested=$2',[r.user_id,r.request_key]);}
  }}finally{syncing=false;}
 }
 client.once(Events.ClientReady,async()=>{

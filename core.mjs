@@ -1,6 +1,7 @@
 import {EmbedBuilder,PermissionFlagsBits as P,MessageFlags} from 'discord.js';
 import {guildOK,keyOK} from './minecraft-policy.mjs';
 import {staffRanks,layout,ranks,reviewRank} from './policy.mjs';
+import {roleIssue,adminRoleBlockers,describeRole} from './role-policy.mjs';
 export const quiet={parse:[],repliedUser:false};
 export const eph=MessageFlags.Ephemeral;
 export function readConfig(env){
@@ -64,19 +65,47 @@ export async function syncMember(ctx,guild,user){
  if(st){wanted.add(st.rank);if(type==='interview'&&reviewRank(st.rank,'video'))wanted.add('Interviewer');}
  if(ac?.smp&&['public','private'].includes(type))wanted.add('SMP Member');
  if(type==='interview'&&app)wanted.add(['video','streamer'].includes(app.kind)?'SMP Applicant':'Staff Applicant');
- const managed=layout[type].roles.filter(name=>cfg.roles[name]&&name!=='Server Booster');
- const add=managed.filter(name=>wanted.has(name)&&!member.roles.cache.has(cfg.roles[name]));
- const remove=managed.filter(name=>!wanted.has(name)&&member.roles.cache.has(cfg.roles[name]));
- // Never replace the entire member role set; only the roles this setup owns.
- for(const name of add){const role=guild.roles.cache.get(cfg.roles[name]);if(!role?.editable||role.permissions.has(P.Administrator))throw Error('Module role is missing, elevated or above the bot: '+name);await member.roles.add(role,'Module Bot authorized role sync');}
- for(const name of remove){const role=guild.roles.cache.get(cfg.roles[name]);if(!role?.editable)throw Error('Module role cannot be removed: '+name);await member.roles.remove(role,'Module Bot authorized role sync');}
+ const liveRoles=await guild.roles.fetch();
+ const botMember=await guild.members.fetchMe({force:true});
+ const managed=layout[type].roles.filter(name=>name!=='Server Booster');
+ const add=managed.filter(name=>wanted.has(name)&&(!liveRoles.has(cfg.roles[name])||!member.roles.cache.has(cfg.roles[name])));
+ const remove=managed.filter(name=>cfg.roles[name]&&!wanted.has(name)&&liveRoles.has(cfg.roles[name])&&member.roles.cache.has(cfg.roles[name]));
+ const issues=[];
+ // Revoke outdated managed roles before granting replacements. Never replace unrelated roles.
+ for(const [names,adding] of [[remove,false],[add,true]])for(const name of names){
+  const role=liveRoles.get(cfg.roles[name]),problem=roleIssue(role,botMember,{adding});
+  if(problem){issues.push(name+(role?' ('+role.id+')':'')+': '+problem);continue;}
+  try{
+   if(adding)await member.roles.add(role,'Module Bot authorized role sync');
+   else await member.roles.remove(role,'Module Bot authorized role sync');
+  }catch(e){issues.push(name+': Discord rejected '+(adding?'assignment':'removal')+' ('+(e.code||e.message)+')');}
+ }
+ if(issues.length)throw Error(issues.join('; '));
  return true;
 }
 export async function syncAll(ctx,user){
- for(const id of Object.values(ctx.env.ids)){
-  const guild=ctx.client.guilds.cache.get(id);if(!guild)throw Error('Configured server is not available: '+id);
-  await syncMember(ctx,guild,user);
+ const failures=[];
+ for(const [type,id] of Object.entries(ctx.env.ids)){
+  const guild=ctx.client.guilds.cache.get(id);
+  if(!guild){failures.push(type+' ('+id+'): configured server is unavailable');continue;}
+  try{await syncMember(ctx,guild,user);}catch(e){failures.push(type+' ('+guild.name+', '+id+'): '+(e.message||e.code));}
  }
+ if(failures.length)throw Error(failures.join(' | '));
+}
+export async function diagnoseRoles(ctx,guild){
+ const type=guildType(ctx.env,guild.id);
+ const cfg=await getLayout(ctx.db,guild.id);
+ const roles=await guild.roles.fetch(),me=await guild.members.fetchMe({force:true});
+ const lines=['Server: '+type+' ('+guild.name+')','Bot highest role: '+describeRole(me.roles.highest),'Manage Roles: '+(me.permissions.has(P.ManageRoles)?'Yes':'No')];
+ const blockers=adminRoleBlockers(roles.values(),ctx.client.user.id);
+ lines.push('Administrator roles other than the bot integration: '+(blockers.length?blockers.map(describeRole).join(', '):'None'));
+ if(!cfg)lines.push('Template has not been configured. Run /module setup.');
+ else for(const name of layout[type].roles.filter(n=>n!=='Server Booster')){
+  const role=roles.get(cfg.roles?.[name]),issue=roleIssue(role,me);
+  if(issue)lines.push(name+(role?' ('+role.id+')':'')+': '+issue);
+ }
+ if(cfg&&lines.length===4)lines.push('All tracked roles are available and assignable.');
+ return lines.join('\n');
 }
 export async function channelFor(ctx,type,name){
  const id=ctx.env.ids[type],cfg=await getLayout(ctx.db,id),g=ctx.client.guilds.cache.get(id);

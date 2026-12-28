@@ -1,3 +1,4 @@
+import {adminRoleBlockers,describeRole,hasBit,VIEW_BIT} from './role-policy.mjs';
 import {SlashCommandBuilder,ActionRowBuilder,ButtonBuilder,ButtonStyle,PermissionFlagsBits as P} from 'discord.js';
 import {targets,metrics,nextRank,lowerRank,quotaOutcome,colors,staffRanks} from './policy.mjs';
 import {row,rows,tx,embed,quiet,eph,requireOwner,channelFor,getLayout,enqueueSync,isOwner} from './core.mjs';
@@ -47,13 +48,15 @@ function progress(s,actual,t,week,exempt){
  return embed(s.rank+' — Weekly evaluation','**Staff:** <@'+s.user_id+'>\n**Week:** '+week+' ('+tz+')\n**Strikes:** '+s.strikes+'/3\n**Successful weeks:** '+s.streak+'/3\n**Tickets claimed this week:** '+(actual.claims??0)+(exempt?'\n**Exempt:** '+exempt.reason:'')+'\n\n'+lines.join('\n\n'),colors[s.rank]??0x9466ed);
 }
 async function ownerChannel(ctx,name){
- const ch=await channelFor(ctx,'staff',name);
- if(!isOwner(ctx.env,ch.guild.ownerId))throw Error('Staff server ownership is not configured.');
- // Refuse to publish if permissions grant a non-ownership principal visibility.
- const cfg=await getLayout(ctx.db,ch.guildId),allowed=new Set([ctx.client.user.id,...ctx.env.ownerIds]);
- await ch.guild.roles.fetch();const me=await ch.guild.members.fetchMe();
- if(ch.guild.roles.cache.some(r=>r.permissions.has(P.Administrator)&&!(r.managed&&r.tags?.botId===ctx.client.user.id)))throw Error('Remove Administrator from all non-Module Bot roles in the staff server before private evaluations can be posted. The server owner retains intrinsic access.');
- if(ch.permissionsFor(ch.guild.roles.everyone)?.has(1n<<10n)||ch.permissionOverwrites.cache.some(o=>o.allow.has(1n<<10n)&&!allowed.has(o.id)))throw Error('Ownership-only channel permissions need repair: '+name);
+ const tracked=await channelFor(ctx,'staff',name);
+ const ch=await tracked.guild.channels.fetch(tracked.id,{force:true});
+ if(!ch||!isOwner(ctx.env,ch.guild.ownerId))throw Error('Staff server ownership is not configured.');
+ // Fetch the authoritative role list. A deleted role may still appear in a stale cache.
+ const freshRoles=await ch.guild.roles.fetch();
+ const blockers=adminRoleBlockers(freshRoles.values(),ctx.client.user.id);
+ if(blockers.length)throw Error('Staff evaluation privacy: Administrator is enabled on '+blockers.map(describeRole).join(', ')+'. Remove Administrator from those roles; only the bot integration role is exempt.');
+ const allowed=new Set([ctx.client.user.id,...ctx.env.ownerIds]);
+ if(ch.permissionsFor(ch.guild.roles.everyone)?.has(P.ViewChannel)||ch.permissionOverwrites.cache.some(o=>hasBit(o.allow,VIEW_BIT)&&!allowed.has(o.id)))throw Error('Ownership-only channel permissions need repair: '+name+'. Run /module setup in the staff guild.');
  return ch;
 }
 async function evaluateWeek(ctx,s,week){
