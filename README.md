@@ -1,4 +1,4 @@
-# Module Bot 1.0.1
+# Module Bot 1.0.2
 
 A fresh Node.js 22 / discord.js / PostgreSQL bot, designed for four specifically configured Module SMP Discord servers. One application, one Railway service, one PostgreSQL database. No legacy template or destructive reset command. No automatic import of old Star Guard data.
 
@@ -71,3 +71,7 @@ Run `npm run check` and `npm test`. These cover syntax and pure policy/permissio
 
 ## Role synchronization troubleshooting (1.0.1)
 Run /module diagnose as configured ownership in each affected guild. It lists the bot's actual highest role, Manage Roles availability, exact live Administrator roles (name and ID), and tracked roles that cannot be assigned. Failed synchronization in one guild no longer prevents other guilds from completing. The worker retries failed guilds and rotates pending users. It never silently grants Administrator or changes role hierarchy. If a tracked role was removed, rerun /module setup in that guild after correcting hierarchy; it creates a replacement only for missing managed assets. Staff evaluation privacy checks use freshly fetched roles, and report exact blockers; only the actual Module Bot integration role is exempt. Use the same Railway database and variables when upgrading; do not re-enroll staff.
+
+
+## Permission audit (1.0.2)
+Run /permission check in any configured server as the configured Owner or Co-Owner. Select scope: All four servers to audit the full Module network. An ephemeral summary and a readable text report identify drift in managed role permission bits, role hierarchy, missing roles/channels, channel and category overwrites, the interview user limit, elevated unmanaged roles, and actual per-role typing and voice access. The audit does not modify anything, compare individual members with combined roles, or audit dynamic ticket channels. It compares the existing template as designed, not new permissions that have not been approved. Keep the same Railway variables and database when upgrading.

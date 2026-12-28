@@ -1,3 +1,4 @@
+import {permissionCommand,handlePermission} from './permission-audit.mjs';
 import 'dotenv/config';
 import pg from 'pg';
 import {Client,GatewayIntentBits as I,Events,SlashCommandBuilder,PermissionFlagsBits as P,MessageFlags,ChannelType as C} from 'discord.js';
@@ -30,12 +31,12 @@ for(const a of ['warn','timeout','kick','ban']){
  modCommand.addSubcommand(s=>{s.setName(a).setDescription(a+' a member').addUserOption(o=>o.setName('member').setDescription('Member').setRequired(true)).addStringOption(o=>o.setName('reason').setDescription('Reason').setRequired(true).setMaxLength(250));if(a==='timeout')s.addIntegerOption(o=>o.setName('minutes').setDescription('Timeout duration').setRequired(true).setMinValue(1).setMaxValue(1440));if(['kick','ban'].includes(a))s.addStringOption(o=>o.setName('confirm').setDescription('Type CONFIRM').setRequired(true));return s;});
 }
 const ticketTransfer=new SlashCommandBuilder().setName('ticket').setDescription('Support ticket assignment').setDMPermission(false).addSubcommand(s=>s.setName('transfer').setDescription('Transfer the current claimed support ticket').addUserOption(o=>o.setName('member').setDescription('Authorized support staff').setRequired(true)));
-const cmds=appCommands(),quota=quotaCommands();
+const cmds=appCommands(),quota=quotaCommands(),permission=permissionCommand();
 const commandSets={
- public:[moduleCommand,cmds[0],panelCommand,modCommand,ticketTransfer,dashboardCommand],
- interview:[moduleCommand,cmds[0],cmds[1],panelCommand],
- staff:[moduleCommand,...quota,panelCommand],
- private:[moduleCommand,cmds[0],minecraftCommand(),panelCommand,modCommand,dashboardCommand]
+ public:[moduleCommand,permission,cmds[0],panelCommand,modCommand,ticketTransfer,dashboardCommand],
+ interview:[moduleCommand,permission,cmds[0],cmds[1],panelCommand],
+ staff:[moduleCommand,permission,...quota,panelCommand],
+ private:[moduleCommand,permission,cmds[0],minecraftCommand(),panelCommand,modCommand,dashboardCommand]
 };
 async function ownerTools(i,type){
  if(i.commandName==='module'){
@@ -111,6 +112,7 @@ client.on(Events.InteractionCreate,async i=>{
   // Only the acknowledged applicant can use DM acknowledgment controls.
   if(!type&&!(i.isButton()&&!i.guildId&&i.customId.startsWith('mb:ack:')))return;
   if(i.isChatInputCommand()&&await ownerTools(i,type))return;
+  if(await handlePermission(ctx,i))return;
   if(await handleQuota(ctx,i))return;
   if(i.isButton()&&i.customId.startsWith('mb:mc:'))return await mcButton(i);
   if(await handleApplications(ctx,i))return;

@@ -11,14 +11,14 @@ const reviewers=['Trial Moderator','Moderator','Trial Administrator','Administra
 const management=['Head Administrator','Administrator','Trial Administrator'];
 const botAccess=[...read,...write,P.ManageChannels,P.ManageRoles,P.ManageMessages,P.Connect,P.Speak,P.MoveMembers,P.Stream,P.SendMessagesInThreads,P.AttachFiles].filter(Boolean);
 const unique=a=>[...new Set(a.filter(x=>typeof x==='bigint'))];
-const basePerms=name=>{
+export const basePerms=name=>{
  if(owners.includes(name))return [P.ManageGuild,P.ManageRoles,P.ManageChannels,P.ManageMessages,P.ModerateMembers,P.KickMembers,P.BanMembers,P.MoveMembers,P.ViewAuditLog];
  if(name==='Head Administrator'||name==='Administrator')return [P.ManageMessages,P.ModerateMembers,P.KickMembers,P.BanMembers,P.MoveMembers,P.ViewAuditLog];
  if(['Trial Administrator','Moderator'].includes(name))return [P.ManageMessages,P.ModerateMembers,P.KickMembers,P.MoveMembers];
  if(name==='Trial Moderator')return [P.ManageMessages,P.ModerateMembers,P.MoveMembers];
  return [];
 };
-function permissionSet(ctx,g,cfg,scope){
+export function permissionSet(ctx,g,cfg,scope){
  const r=cfg.roles,entries=new Map();
  const put=(id,type,allow=[],deny=[])=>{if(!id)return;const old=entries.get(id)??{id,type,allow:[],deny:[]};old.allow=unique([...old.allow,...allow]);old.deny=unique([...old.deny,...deny]).filter(x=>!old.allow.includes(x));entries.set(id,old);};
  const rr=(names,allow,deny=[])=>names.forEach(name=>put(r[name],O.Role,allow,deny));
