@@ -1,3 +1,4 @@
+import {initApplicationForum,addForumCommands,handleForumCommand,forumStatusWorker,forumConfig} from './application-forum.mjs';
 import {initAcceptedAnnouncements,addAcceptedCommands,configureAccepted,queueAccepted,deliverAccepted} from './accepted-announcements.mjs';
 import {ActionRowBuilder,ButtonBuilder,ButtonStyle,ModalBuilder,TextInputBuilder,TextInputStyle,SlashCommandBuilder,PermissionFlagsBits as P} from 'discord.js';
 import {forms,formValid,questions,helperQuestions,partnerQuestions} from './policy.mjs';
@@ -9,14 +10,14 @@ const head=(db)=>row(db,"SELECT * FROM mb_apps WHERE status IN ('queued','ready'
 const label=a=>forms[a.kind]?.label??a.kind;
 const credit=(db,actor,metric,source)=>db.query('INSERT INTO mb_events(actor,metric,amount,source) VALUES($1,$2,1,$3) ON CONFLICT(source) DO NOTHING',[actor,metric,source]);
 const notice=(db,id,kind)=>db.query('INSERT INTO mb_notices(app_id,kind) VALUES($1,$2) ON CONFLICT(app_id,kind) DO UPDATE SET delivered=false,attempts=0,next_at=now()',[id,kind]);
-export async function initApplications(db){await db.query(`CREATE TABLE IF NOT EXISTS mb_notices(id bigserial PRIMARY KEY,app_id bigint NOT NULL,kind text NOT NULL,delivered boolean NOT NULL DEFAULT false,attempts int NOT NULL DEFAULT 0,next_at timestamptz DEFAULT now(),UNIQUE(app_id,kind)); ALTER TABLE mb_apps ADD COLUMN IF NOT EXISTS pub_signature text; ALTER TABLE mb_apps ADD COLUMN IF NOT EXISTS interview_signature text;`);await initAcceptedAnnouncements(db);}
+export async function initApplications(db){await db.query(`CREATE TABLE IF NOT EXISTS mb_notices(id bigserial PRIMARY KEY,app_id bigint NOT NULL,kind text NOT NULL,delivered boolean NOT NULL DEFAULT false,attempts int NOT NULL DEFAULT 0,next_at timestamptz DEFAULT now(),UNIQUE(app_id,kind)); ALTER TABLE mb_apps ADD COLUMN IF NOT EXISTS pub_signature text; ALTER TABLE mb_apps ADD COLUMN IF NOT EXISTS interview_signature text;`);await initAcceptedAnnouncements(db);await initApplicationForum(db);}
 export function appCommands(){
  return [
-  addAcceptedCommands(new SlashCommandBuilder().setName('application').setDescription('Check or manage Module applications')
+  addForumCommands(addAcceptedCommands(new SlashCommandBuilder().setName('application').setDescription('Check or manage Module applications')
    .addSubcommand(s=>s.setName('status').setDescription('View your latest application privately'))
    .addSubcommand(s=>s.setName('acknowledge').setDescription('Acknowledge rules after passing your interview'))
    .addSubcommand(s=>s.setName('open').setDescription('Open new public applications (ownership)'))
-   .addSubcommand(s=>s.setName('close').setDescription('Close new public applications (ownership)'))),
+   .addSubcommand(s=>s.setName('close').setDescription('Close new public applications (ownership)')))),
   new SlashCommandBuilder().setName('interview').setDescription('Manage the ordered voice interview queue').setDMPermission(false)
    .addSubcommand(s=>s.setName('queue').setDescription('Show the next approved applicants (staff)'))
    .addSubcommand(s=>s.setName('move').setDescription('Move the ready applicant from waiting to the current interview'))
@@ -29,7 +30,7 @@ function formModal(kind,userId){
 }
 function recordPayload(a,stage,isHead=false){
  const f=forms[a.kind],done=['denied','accepted_pending_ack','accepted'].includes(a.status);
- const description='**Applicant:** <@'+a.applicant+'> (ID: '+a.applicant+')\n**Type:** '+label(a)+'\n**Status:** '+a.status+(a.queued_at?'\n**Queue time:** <t:'+Math.floor(new Date(a.queued_at).getTime()/1000)+':F>':'')+(a.reviewer?'\n**Initial reviewer:** <@'+a.reviewer+'>':'')+(a.ready_by?'\n**Called by:** <@'+a.ready_by+'>':'')+(a.final_by?'\n**Final reviewer:** <@'+a.final_by+'>':'');
+ const description='**Applicant:** <@'+a.applicant+'> (ID: '+a.applicant+')'+(a.forum_thread?'\n**Forum post:** <#'+a.forum_thread+'>':'')+'\n**Type:** '+label(a)+'\n**Status:** '+a.status+(a.queued_at?'\n**Queue time:** <t:'+Math.floor(new Date(a.queued_at).getTime()/1000)+':F>':'')+(a.reviewer?'\n**Initial reviewer:** <@'+a.reviewer+'>':'')+(a.ready_by?'\n**Called by:** <@'+a.ready_by+'>':'')+(a.final_by?'\n**Final reviewer:** <@'+a.final_by+'>':'');
  const e=embed('Application #'+a.id+' — '+label(a),description,done?(a.status==='denied'?0xdc2626:0x22c55e):0x9466ed);
  e.addFields(...f.fields.map(([key,label])=>({name:label,value:String(a.answers[key]??'—').slice(0,1024)})));
  if(a.reason)e.addFields({name:'Denial reason',value:a.reason.slice(0,1024)});
@@ -138,6 +139,7 @@ export async function handleApplications(ctx,i){
  if(i.isChatInputCommand()&&i.commandName==='interview'){await handleInterviewCommand(ctx,i);return true;}
  if(i.isChatInputCommand()&&i.commandName==='application'){
   const sub=i.options.getSubcommand();
+  if(i.options.getSubcommandGroup(false)==='forum'){await handleForumCommand(ctx,i);return true;}
   if(['accepted-channel','accepted-disable'].includes(sub)){await configureAccepted(ctx,i,sub);return true;}
   if(sub==='publish-consent'){
    if(i.guildId!==ctx.env.ids.public)throw Error('Use this command in the public server.');
@@ -176,7 +178,8 @@ export async function handleApplications(ctx,i){
  }
  if(['form','form-consent','submit'].includes(verb)){
   if(i.guildId!==ctx.env.ids.public||!Object.hasOwn(forms,x))throw Error('Only Video, Streamer, Helper and Partner Manager applications are accepted.');
-  const cfg=await getLayout(ctx.db,i.guildId);if(!cfg||cfg.applicationsOpen===false||i.channelId!==cfg.channels.apply)throw Error('Applications are closed or this is not the application channel.');
+  if(forms[x].group==='smp'){const cfg=await forumConfig(ctx.db,i.guildId);throw Error(cfg?'SMP applications now use the application forum <#'+cfg.channel+'>.':'The SMP application forum has not been configured yet.');}
+  const cfg=await getLayout(ctx.db,i.guildId);if(!cfg||cfg.applicationsOpen===false||i.channelId!==(cfg.staffPanelChannel??cfg.channels.apply))throw Error('Applications are closed or this is not the application channel.');
   if(verb==='form'&&i.isButton()){
    if(i.message.id!==(forms[x].group==='smp'?cfg.messages['apply-smp']:cfg.messages['apply-staff']))throw Error('Use the current application panel.');
    await i.reply({content:'**Application publication notice:** If you pass your interview and public acceptance announcements are enabled for this application type, your submitted questions and answers may be posted publicly. Do not include private contact information, passwords, private invite links, or other sensitive details. Interview records and private invites are not published. Continue only if you agree.',components:[ar(btn('form-consent:'+x+':'+i.user.id,'I agree — open application',ButtonStyle.Success))],flags:eph,allowedMentions:quiet});return true;
@@ -239,6 +242,7 @@ export async function applicationWorker(ctx){
    catch(e){await ctx.db.query("UPDATE mb_notices SET attempts=attempts+1,next_at=now()+interval '1 minute' WHERE id=$1",[n.id]);console.error('Applicant DM not delivered',e.code||'error');}
   }
   await deliverAccepted(ctx).catch(e=>console.error('Public acceptance delivery',e.message||e.code));
+  await forumStatusWorker(ctx).catch(e=>console.error('Forum application status',e.message||e.code));
  }finally{busy=false;}
 }
 async function updateRecord(ctx,a,stage,first){

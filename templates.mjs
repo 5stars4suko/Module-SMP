@@ -1,3 +1,5 @@
+import {postStaffPanel} from './staff-panel.mjs';
+import {forumPanelPayload} from './application-forum.mjs';
 import {ChannelType as C,OverwriteType as O,PermissionFlagsBits as P,ActionRowBuilder,ButtonBuilder,ButtonStyle,EmbedBuilder} from 'discord.js';
 import {layout,staffRanks,owners,colors,targets,metrics} from './policy.mjs';
 import {rules,requirements,responsibilities,staffRules} from './content.mjs';
@@ -111,8 +113,8 @@ export async function setupTemplate(ctx,g){
    await post(g,cfg,'welcome','welcome',{embeds:[embed('Welcome to Module SMP','Read the rules, view the application requirements and use the application panel to apply. Open a support ticket if you need help.')]});await save();
    await post(g,cfg,'rules','rules',{embeds:ruleEmbeds()});await save();
    await post(g,cfg,'requirements','application-requirements',{embeds:Object.entries(requirements).map(([k,v])=>embed(k+' requirements',bullets(v)))});await save();
-   await post(g,cfg,'apply-smp','apply',{embeds:[embed('🌌 SMP Member Applications','Choose Video or Streamer. Approved applications move to the interview server. If accepted and public announcements are configured, your submitted answers may be published publicly.')],components:[action(btn('mb:form:video','Video Application'),btn('mb:form:streamer','Streamer Application',ButtonStyle.Success))]});await save();
-   await post(g,cfg,'apply-staff','apply',{embeds:[embed('🛡 Staff Applications','Apply for Helper or Partner Manager. Helper is the moderation entry rank. If accepted and public announcements are configured, your submitted answers may be published publicly.')],components:[action(btn('mb:form:helper','Apply for Helper'),btn('mb:form:partner','Apply for Partner Manager',ButtonStyle.Success))]});await save();
+   await post(g,cfg,'apply-smp','apply',await forumPanelPayload(ctx.db,g.id));await save();
+   await postStaffPanel(ctx,g,cfg);await save();
    await post(g,cfg,'status','application-status',{embeds:[embed('Application status',cfg.applicationsOpen===false?'Applications are closed. Existing reviews continue.':'Applications are open. Visit #apply.')]});await save();
    const m=await post(g,cfg,'support','open-ticket',ticketPanelPayload());await save();
    const roles=[...owners,...staffRanks].map(n=>cfg.roles[n]).filter(Boolean);

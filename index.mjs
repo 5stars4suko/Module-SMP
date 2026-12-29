@@ -1,3 +1,5 @@
+import {adminPanelCommand,handleAdminPanel} from './staff-panel.mjs';
+import {handleForumEvent} from './application-forum.mjs';
 import {initWelcome,welcomeCommand,handleWelcome,sendWelcome} from './welcome.mjs';
 import {permissionCommand,handlePermission} from './permission-audit.mjs';
 import 'dotenv/config';
@@ -15,7 +17,7 @@ import {staffRanks} from './policy.mjs';
 import {randomUUID} from 'node:crypto';
 const env=readConfig(process.env),db=new pg.Pool({connectionString:env.db,max:10});
 await initCore(db);await initMinecraft(db);await initWhitelistChannel(db);await initTickets(db);await initApplications(db);await initWelcome(db);
-const client=new Client({intents:[I.Guilds,I.GuildMembers,I.GuildVoiceStates,...(whitelistChannelEnabled?[I.GuildMessages,I.MessageContent]:[])]});
+const client=new Client({intents:[I.Guilds,I.GuildMembers,I.GuildVoiceStates,I.GuildMessages,I.MessageContent]});
 const ctx={env,db,client};
 const moduleCommand=new SlashCommandBuilder().setName('module').setDescription('Module Bot server setup and access').setDMPermission(false)
  .addSubcommand(s=>s.setName('setup').setDescription('Create this configured server template (server owner)').addStringOption(o=>o.setName('confirm').setDescription('Type SETUP to confirm').setRequired(true)))
@@ -32,9 +34,9 @@ for(const a of ['warn','timeout','kick','ban']){
  modCommand.addSubcommand(s=>{s.setName(a).setDescription(a+' a member').addUserOption(o=>o.setName('member').setDescription('Member').setRequired(true)).addStringOption(o=>o.setName('reason').setDescription('Reason').setRequired(true).setMaxLength(250));if(a==='timeout')s.addIntegerOption(o=>o.setName('minutes').setDescription('Timeout duration').setRequired(true).setMinValue(1).setMaxValue(1440));if(['kick','ban'].includes(a))s.addStringOption(o=>o.setName('confirm').setDescription('Type CONFIRM').setRequired(true));return s;});
 }
 const ticketTransfer=new SlashCommandBuilder().setName('ticket').setDescription('Support ticket assignment').setDMPermission(false).addSubcommand(s=>s.setName('transfer').setDescription('Transfer the current claimed support ticket').addUserOption(o=>o.setName('member').setDescription('Authorized support staff').setRequired(true)));
-const cmds=appCommands(),quota=quotaCommands(),permission=permissionCommand(),welcome=welcomeCommand();
+const cmds=appCommands(),quota=quotaCommands(),permission=permissionCommand(),welcome=welcomeCommand(),adminPanel=adminPanelCommand();
 const commandSets={
- public:[moduleCommand,permission,welcome,cmds[0],panelCommand,modCommand,ticketTransfer,dashboardCommand],
+ public:[moduleCommand,permission,welcome,adminPanel,cmds[0],panelCommand,modCommand,ticketTransfer,dashboardCommand],
  interview:[moduleCommand,permission,welcome,cmds[0],cmds[1],panelCommand],
  staff:[moduleCommand,permission,welcome,...quota,panelCommand],
  private:[moduleCommand,permission,welcome,cmds[0],minecraftCommand(),panelCommand,modCommand,dashboardCommand]
@@ -115,6 +117,7 @@ client.on(Events.InteractionCreate,async i=>{
   if(i.isChatInputCommand()&&await ownerTools(i,type))return;
   if(await handlePermission(ctx,i))return;
   if(await handleWelcome(ctx,i))return;
+  if(await handleAdminPanel(ctx,i))return;
   if(await handleQuota(ctx,i))return;
   if(i.isButton()&&i.customId.startsWith('mb:mc:'))return await mcButton(i);
   if(await handleApplications(ctx,i))return;
@@ -138,6 +141,8 @@ client.on(Events.GuildMemberAdd,m=>{
  syncMember(ctx,m.guild,m.id).catch(()=>enqueueSync(db,m.id).catch(()=>{}))
   .then(()=>sendWelcome(ctx,m)).catch(e=>console.error('Welcome message failed in '+m.guild.id,e.code||e.message));
 });
+client.on(Events.ThreadCreate,(thread,newlyCreated)=>{if(newlyCreated)handleForumEvent(ctx,thread).catch(e=>console.error('Forum ingestion',e.code||e.message));});
+client.on(Events.MessageCreate,m=>{if(!m.author.bot&&m.channel.isThread?.()&&m.id===m.channel.id)handleForumEvent(ctx,m.channel).catch(e=>console.error('Forum ingestion',e.code||e.message));});
 client.on(Events.ChannelDelete,ch=>{if(ch.guildId===env.ids.public)ticketChannelDeleted(db,ch).catch(()=>{});});
 if(whitelistChannelEnabled){
  client.on(Events.MessageCreate,m=>{if(m.guildId===env.ids.private)handleWhitelistMessage(m,db,env.ids.private).catch(e=>console.error('Whitelist message failed',e.code||'error'));});
