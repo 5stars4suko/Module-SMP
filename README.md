@@ -1,4 +1,4 @@
-# Module Bot 1.0.5
+# Module Bot 1.0.6
 
 A fresh Node.js 22 / discord.js / PostgreSQL bot, designed for four specifically configured Module SMP Discord servers. One application, one Railway service, one PostgreSQL database. No legacy template or destructive reset command. No automatic import of old Star Guard data.
 
@@ -87,3 +87,7 @@ Run /application accepted-channel channel:#accepted-members in the public server
 
 ## Accepted application embeds (1.0.5)
 The existing /application accepted-channel setting now posts the submitted questions and answers as a green accepted-application embed, with the configured acceptance message and applicant ping. Before opening any new form, applicants receive a clear notice and must agree that their answers may be published if they pass the final interview. Existing pending applications can opt in using /application publish-consent confirm:PUBLIC, before final acceptance. Older applications without consent receive only a generic acceptance announcement, not a public copy of their answers. The embed excludes reviewer details, interview notes, denial reasons and known private invite links; applicants should avoid entering personal information, credentials or other sensitive data. Configure Embed Links permission in the selected public acceptance channel. No new Railway variables are needed; the database upgrade adds a consent field automatically.
+
+
+## Welcome messages (1.0.6)
+Configure independently in any of the four servers using /welcome setup channel:#welcome message:"Welcome {member} to {server}! Member #{membercount}." style:Text or Embed. Omit message for the default. Placeholders are {member} (mention), {username}, {server}, and {membercount}. Only the joining member may be pinged; mass mentions are disabled. /welcome status shows the saved settings, /welcome preview displays an ephemeral example, and /welcome disable stops join announcements in the current server. Only configured ownership may edit welcome settings. The selected channel must allow Module Bot to view and send, plus Embed Links when using embeds. Config is persistent; the existing Server Members intent is required for join events. Messages send for new human join events while the bot is online, not for old members or missed offline joins. Existing template welcome information panels are unaffected. No new Railway variables are required.
