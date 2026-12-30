@@ -1,3 +1,4 @@
+import {forumReviewFields} from './forum-ai.mjs';
 import {initApplicationForum,addForumCommands,handleForumCommand,forumStatusWorker,forumConfig} from './application-forum.mjs';
 import {initAcceptedAnnouncements,addAcceptedCommands,configureAccepted,queueAccepted,deliverAccepted} from './accepted-announcements.mjs';
 import {ActionRowBuilder,ButtonBuilder,ButtonStyle,ModalBuilder,TextInputBuilder,TextInputStyle,SlashCommandBuilder,PermissionFlagsBits as P} from 'discord.js';
@@ -32,7 +33,7 @@ function recordPayload(a,stage,isHead=false){
  const f=forms[a.kind],done=['denied','accepted_pending_ack','accepted'].includes(a.status);
  const description='**Applicant:** <@'+a.applicant+'> (ID: '+a.applicant+')'+(a.forum_thread?'\n**Forum post:** <#'+a.forum_thread+'>':'')+'\n**Type:** '+label(a)+'\n**Status:** '+a.status+(a.queued_at?'\n**Queue time:** <t:'+Math.floor(new Date(a.queued_at).getTime()/1000)+':F>':'')+(a.reviewer?'\n**Initial reviewer:** <@'+a.reviewer+'>':'')+(a.ready_by?'\n**Called by:** <@'+a.ready_by+'>':'')+(a.final_by?'\n**Final reviewer:** <@'+a.final_by+'>':'');
  const e=embed('Application #'+a.id+' — '+label(a),description,done?(a.status==='denied'?0xdc2626:0x22c55e):0x9466ed);
- e.addFields(...f.fields.map(([key,label])=>({name:label,value:String(a.answers[key]??'—').slice(0,1024)})));
+ e.addFields(...(a.answers?.forum_version===2?forumReviewFields(a):f.fields.map(([key,label])=>({name:label,value:String(a.answers[key]??'—').slice(0,1024)}))));
  if(a.reason)e.addFields({name:'Denial reason',value:a.reason.slice(0,1024)});
  let buttons=[];
  if(stage==='public'&&a.status==='submitted')buttons=[btn('review:interview:'+a.id,'Interview',ButtonStyle.Success),btn('review:deny:'+a.id,'Deny',ButtonStyle.Danger)];

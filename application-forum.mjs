@@ -1,5 +1,6 @@
 import {ChannelType as C,PermissionFlagsBits as P} from 'discord.js';
 import {forms,formValid} from './policy.mjs';
+import {reviewForumPost} from './forum-ai.mjs';
 import {row,rows,tx,getLayout,embed,quiet,eph,requireOwner,channelFor} from './core.mjs';
 const tags={video:'Video Application',streamer:'Streamer Application',submitted:'Under Review',queued:'Interview',accepted:'Accepted',denied:'Denied'};
 const statusKeys=['submitted','queued','accepted','denied'];
@@ -20,9 +21,9 @@ export function addForumCommands(builder){
   .addSubcommand(s=>s.setName('submit').setDescription('Submit or retry the current forum post (author)')));
 }
 export function forumInstructions(kind){
- return forms[kind].fields.map(([key,label])=>label+': '+(key==='ign'?'YourJavaName':'')).join('\n')+'\nPublish accepted: Yes';
+ return kind==='video'?'Include your Minecraft username and a video URL (or attach your video).':'Write a short paragraph introducing yourself or explaining why you want to join, and include your channel analytics (paste stats or attach a screenshot).';
 }
-const instructions=()=> '**Module SMP applications**\nChoose exactly one Video Application or Streamer Application tag. A post is public; do not share personal information, passwords or private invite links. Copy the relevant template into your post. Accepted members may be announced together in waves; the public post itself remains the application.\n\nVIDEO\n'+forumInstructions('video')+'\n\nSTREAMER\n'+forumInstructions('streamer')+'\n\nIf you edit an invalid post, run /application forum submit inside the post. Staff review is private.';
+const instructions=()=> '**Module SMP applications**\nChoose either Video Application or Streamer Application. Write in your own style — no template required.\n\nVIDEO: '+forumInstructions('video')+'\n\nSTREAMER: '+forumInstructions('streamer')+'\n\nPosts are public and may be checked by AI. Do not include private information. Optional: Publish accepted: Yes. Staff make all decisions. If asked to add details, edit your post and run /application forum submit.';
 export async function forumPanelPayload(db,guild){
  const cfg=await forumConfig(db,guild);
  return {embeds:[embed('🌌 SMP Member Applications',cfg?'Video and Streamer applications are now submitted in <#'+cfg.channel+'>. Choose the appropriate forum tag and follow the post guidelines. Staff applications remain below.':'SMP applications use the application forum. Ownership must configure it before new SMP applications can be submitted.')],components:[],allowedMentions:quiet};
@@ -80,7 +81,7 @@ export async function submitForumPost(ctx,thread,{automatic=false,actorId=null}=
   if(!starter||starter.author.bot||starter.author.id!==thread.ownerId)throw Error('Only a human-authored original forum post can be submitted.');
   if(actorId&&actorId!==starter.author.id)throw Error('Only the original post author can submit this application.');
   const kind=taggedKind(thread.appliedTags,config.tags);
-  const parsed=parseForumPost(kind,starter.content,[...starter.attachments.values()]);
+  const parsed=await reviewForumPost(kind,{title:thread.name,content:starter.content,attachments:[...starter.attachments.values()]});
   await channelFor(ctx,'public','application-review');
   const a=await tx(ctx.db,'module:application-queue',async c=>{
    const current=await forumConfig(c,thread.guildId),layout=await getLayout(c,thread.guildId);
