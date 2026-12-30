@@ -140,14 +140,14 @@ export async function handleApplications(ctx,i){
  if(i.isChatInputCommand()&&i.commandName==='application'){
   const sub=i.options.getSubcommand();
   if(i.options.getSubcommandGroup(false)==='forum'){await handleForumCommand(ctx,i);return true;}
-  if(['accepted-channel','accepted-disable'].includes(sub)){await configureAccepted(ctx,i,sub);return true;}
+  if(['accepted-channel','accepted-disable','wave-status'].includes(sub)){await configureAccepted(ctx,i,sub);return true;}
   if(sub==='publish-consent'){
    if(i.guildId!==ctx.env.ids.public)throw Error('Use this command in the public server.');
-   if(i.options.getString('confirm',true)!=='PUBLIC')throw Error('Type PUBLIC to consent to posting your submitted answers if accepted.');
+   if(i.options.getString('confirm',true)!=='PUBLIC')throw Error('Type PUBLIC to allow your Minecraft username to be listed if accepted.');
    await i.deferReply({flags:eph});
    const updated=await tx(ctx.db,'module:application-queue',async c=>row(c,"UPDATE mb_apps SET public_consent=true WHERE applicant=$1 AND status IN ('submitted','queued','ready') RETURNING id",[i.user.id]));
    if(!updated)throw Error('No pending application to consent for.');
-   await i.editReply('Publication consent saved. If accepted and configured for announcements, your submitted application answers may be publicly posted. Your interview and private invite remain private.');
+   await i.editReply('Publication consent saved. If accepted and configured for announcements, your Discord name may be listed in a public acceptance wave. Your interview and private invite remain private.');
    return true;
   }
   if(['open','close'].includes(sub)){
@@ -182,7 +182,7 @@ export async function handleApplications(ctx,i){
   const cfg=await getLayout(ctx.db,i.guildId);if(!cfg||cfg.applicationsOpen===false||i.channelId!==(cfg.staffPanelChannel??cfg.channels.apply))throw Error('Applications are closed or this is not the application channel.');
   if(verb==='form'&&i.isButton()){
    if(i.message.id!==(forms[x].group==='smp'?cfg.messages['apply-smp']:cfg.messages['apply-staff']))throw Error('Use the current application panel.');
-   await i.reply({content:'**Application publication notice:** If you pass your interview and public acceptance announcements are enabled for this application type, your submitted questions and answers may be posted publicly. Do not include private contact information, passwords, private invite links, or other sensitive details. Interview records and private invites are not published. Continue only if you agree.',components:[ar(btn('form-consent:'+x+':'+i.user.id,'I agree — open application',ButtonStyle.Success))],flags:eph,allowedMentions:quiet});return true;
+   await i.reply({content:'**Application publication notice:** If you pass your interview and public acceptance announcements are enabled for this application type, your Discord name may be listed in a public acceptance wave. Do not include private contact information, passwords, private invite links, or other sensitive details. Interview records and private invites are not published. Continue only if you agree.',components:[ar(btn('form-consent:'+x+':'+i.user.id,'I agree — open application',ButtonStyle.Success))],flags:eph,allowedMentions:quiet});return true;
   }
   if(verb==='form-consent'&&i.isButton()){
    if(y!==i.user.id||i.message.author.id!==ctx.client.user.id)throw Error('This publication consent prompt belongs to another applicant.');
@@ -202,7 +202,7 @@ export async function handleApplications(ctx,i){
    const recent=await row(c,"SELECT 1 FROM mb_apps WHERE applicant=$1 AND created>now()-interval '10 minutes'",[i.user.id]);if(recent)throw Error('Please wait ten minutes between applications.');
    return row(c,'INSERT INTO mb_apps(applicant,kind,answers,public_consent) VALUES($1,$2,$3,$4) RETURNING id',[i.user.id,x,answers,publicConsent]);
   });
-  await i.editReply('Application #'+a.id+' submitted. Staff will review it privately; if accepted, your answers may be published according to the acceptance channel settings.');return true;
+  await i.editReply('Application #'+a.id+' submitted. Staff will review it privately; if accepted, your name may be announced in an acceptance wave.');return true;
  }
  if(['review','final'].includes(verb)&&i.isButton()){await review(ctx,i,verb,x,y);return true;}
  if(verb==='denial'&&i.isModalSubmit()){await review(ctx,i,x,'deny',y,i.fields.getTextInputValue('reason'));return true;}
