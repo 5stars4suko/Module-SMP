@@ -1,7 +1,8 @@
 import {ChannelType as C,PermissionFlagsBits as P} from 'discord.js';
 import {forms,formValid} from './policy.mjs';
 import {reviewForumPost} from './forum-ai.mjs';
-import {row,rows,tx,getLayout,embed,quiet,eph,requireOwner,channelFor} from './core.mjs';
+import {configureReviewChannel,getPublicReviewChannel} from './application-review-channel.mjs';
+import {row,rows,tx,getLayout,embed,quiet,eph,requireOwner} from './core.mjs';
 const tags={video:'Video Application',streamer:'Streamer Application',submitted:'Under Review',queued:'Interview',accepted:'Accepted',denied:'Denied'};
 const statusKeys=['submitted','queued','accepted','denied'];
 export const forumStatus=s=>s==='submitted'?'submitted':['queued','ready'].includes(s)?'queued':['accepted_pending_ack','accepted'].includes(s)?'accepted':s==='denied'?'denied':null;
@@ -15,7 +16,7 @@ export async function initApplicationForum(db){
 }
 export function addForumCommands(builder){
  return builder.addSubcommandGroup(g=>g.setName('forum').setDescription('Manage SMP application forum submissions')
-  .addSubcommand(s=>s.setName('setup').setDescription('Configure an existing SMP application forum (ownership)').addChannelOption(o=>o.setName('channel').setDescription('Existing application forum').addChannelTypes(C.GuildForum).setRequired(true)))
+  .addSubcommand(s=>s.setName('setup').setDescription('Configure an existing SMP application forum (ownership)').addChannelOption(o=>o.setName('channel').setDescription('Existing application forum').addChannelTypes(C.GuildForum).setRequired(true)).addChannelOption(o=>o.setName('review_channel').setDescription('Private staff review channel (repair or replace)').addChannelTypes(C.GuildText)))
   .addSubcommand(s=>s.setName('disable').setDescription('Pause forum submissions (ownership)'))
   .addSubcommand(s=>s.setName('scan').setDescription('Process up to 50 existing active forum posts (ownership)'))
   .addSubcommand(s=>s.setName('submit').setDescription('Submit or retry the current forum post (author)')));
@@ -64,9 +65,25 @@ export function taggedKind(applied,tagIds){
 const inflight=new Set(),noticed=new Map();
 const safeNotice=async(thread,text)=>{
  if(noticed.get(thread.id)===text)return;
- noticed.set(thread.id,text);if(noticed.size>2000)noticed.delete(noticed.keys().next().value);
- await thread.send({content:text,allowedMentions:quiet}).catch(()=>{});
+ try{await thread.send({content:text,allowedMentions:quiet});noticed.set(thread.id,text);if(noticed.size>2000)noticed.delete(noticed.keys().next().value);}catch(e){console.error('Forum notice delivery',thread.id,e.code||e.message);}
 };
+// Forum starters are messages in the thread itself; never depend on the cached parent
+// type (discord.js fetchStarterMessage can target the wrong channel when it is uncached).
+export async function fetchForumStarter(thread,{sleep=ms=>new Promise(r=>setTimeout(r,ms))}={}){
+ for(let n=0;n<3;n++){
+  try{return await thread.messages.fetch({message:thread.id,force:true});}
+  catch(e){
+   if(![10003,10008].includes(Number(e.code)))throw Error('The bot cannot read the original forum post. Ask staff to check forum permissions.');
+   if(n===2)throw Error('The original forum post is not available yet. Try /application forum submit again shortly.');
+   await sleep(750*(n+1));
+  }
+ }
+}
+export function forumFailureMessage(e){
+ const reason=String(e.message??'Unknown error').slice(0,300);
+ const correction=/^Please include|^Choose exactly one/.test(reason);
+ return 'Application not submitted: '+reason+(correction?'. Edit your post and run /application forum submit.':'');
+}
 export async function submitForumPost(ctx,thread,{automatic=false,actorId=null}={}){
  if(!thread?.isThread?.()||thread.guildId!==ctx.env.ids.public)throw Error('Use this inside a configured application forum post.');
  const config=await forumConfig(ctx.db,thread.guildId);
@@ -76,13 +93,12 @@ export async function submitForumPost(ctx,thread,{automatic=false,actorId=null}=
  inflight.add(thread.id);
  try{
   const existing=await row(ctx.db,'SELECT id FROM mb_apps WHERE forum_thread=$1',[thread.id]);if(existing)return 'Application #'+existing.id+' is already registered.';
-  let starter;
-  try{starter=await thread.fetchStarterMessage({force:true});}catch(e){if(!automatic)throw e;await new Promise(r=>setTimeout(r,1000));starter=await thread.fetchStarterMessage({force:true});}
+  const starter=await fetchForumStarter(thread);
   if(!starter||starter.author.bot||starter.author.id!==thread.ownerId)throw Error('Only a human-authored original forum post can be submitted.');
   if(actorId&&actorId!==starter.author.id)throw Error('Only the original post author can submit this application.');
   const kind=taggedKind(thread.appliedTags,config.tags);
   const parsed=await reviewForumPost(kind,{title:thread.name,content:starter.content,attachments:[...starter.attachments.values()]});
-  await channelFor(ctx,'public','application-review');
+  await getPublicReviewChannel(ctx);
   const a=await tx(ctx.db,'module:application-queue',async c=>{
    const current=await forumConfig(c,thread.guildId),layout=await getLayout(c,thread.guildId);
    if(!current||current.channel!==thread.parentId||!layout||layout.applicationsOpen===false)throw Error('Applications are closed.');
@@ -96,7 +112,7 @@ export async function submitForumPost(ctx,thread,{automatic=false,actorId=null}=
   const msg='✅ Application #'+a.id+' submitted. Staff will review it privately. Changes to this post after submission do not change the saved application.';
   await safeNotice(thread,msg);return msg;
  }catch(e){
-  if(automatic){const msg='Application not submitted: '+String(e.message).slice(0,250)+'. Follow the forum guidelines, edit your post, and run /application forum submit.';await safeNotice(thread,msg);return msg;}
+  if(automatic){console.error('Forum submission failed',thread.id,e.code||e.message);const msg=forumFailureMessage(e);await safeNotice(thread,msg);return msg;}
   throw e;
  }finally{inflight.delete(thread.id);}
 }
@@ -124,6 +140,7 @@ export async function handleForumCommand(ctx,i){
   if(![community,everyone].some(r=>r&&ch.permissionsFor(r)?.has(P.ViewChannel|P.SendMessages)))throw Error('Community members need View Channel and Send Messages (Create Posts) in this forum.');
   const me=await i.guild.members.fetchMe({force:true});
   if(!ch.permissionsFor(me)?.has(P.ViewChannel|P.ReadMessageHistory|P.SendMessagesInThreads|P.ManageChannels|P.ManageThreads))throw Error('Module Bot needs View Channel, Read Message History, Send Messages in Threads, Manage Channels and Manage Threads in the forum.');
+  const review=await configureReviewChannel(ctx,i.guild,{selected:i.options.getChannel('review_channel')?.id});
   const available=ch.availableTags.map(t=>({id:t.id,name:t.name,moderated:t.moderated,emoji:t.emoji??null}));
   for(const [key,name] of Object.entries(tags)){
    const existing=available.find(t=>t.name.toLowerCase()===name.toLowerCase());
@@ -137,7 +154,7 @@ export async function handleForumCommand(ctx,i){
   await updated.setTopic(instructions(),'Module SMP application forum instructions');
   await ctx.db.query('INSERT INTO mb_application_forums(guild,channel,tags) VALUES($1,$2,$3) ON CONFLICT(guild) DO UPDATE SET channel=EXCLUDED.channel,tags=EXCLUDED.tags',[i.guildId,ch.id,mapping]);
   await refreshPanel(ctx,i.guild).catch(e=>console.error('Forum panel update',e.message));
-  await i.editReply({content:'SMP applications now use <#'+ch.id+'>. The original SMP panel is disabled; staff application buttons are unchanged. Six application tags and post guidelines are configured.',allowedMentions:quiet});return;
+  await i.editReply({content:'SMP applications now use <#'+ch.id+'>. The original SMP panel is disabled; staff application buttons are unchanged. Six application tags and post guidelines are configured. Private review channel: <#'+review.id+'>.',allowedMentions:quiet});return;
  }
  if(sub==='scan'){
   const cfg=await forumConfig(ctx.db,i.guildId);if(!cfg)throw Error('Configure the application forum first.');

@@ -1,3 +1,4 @@
+import {getPublicReviewChannel} from './application-review-channel.mjs';
 import {forumReviewFields} from './forum-ai.mjs';
 import {initApplicationForum,addForumCommands,handleForumCommand,forumStatusWorker,forumConfig} from './application-forum.mjs';
 import {initAcceptedAnnouncements,addAcceptedCommands,configureAccepted,queueAccepted,deliverAccepted} from './accepted-announcements.mjs';
@@ -193,7 +194,7 @@ export async function handleApplications(ctx,i){
   if(y&&y!==i.user.id)throw Error('This application form belongs to another applicant.');
   const publicConsent=y===i.user.id;
   await i.deferReply({flags:eph});
-  await channelFor(ctx,'public','application-review');
+  await getPublicReviewChannel(ctx);
   const answers=Object.fromEntries(forms[x].fields.map(([key])=>[key,i.fields.getTextInputValue(key).trim()]));formValid(x,answers);
   const a=await tx(ctx.db,'module:application-queue',async c=>{
    const latest=await getLayout(c,ctx.env.ids.public);if(latest?.applicationsOpen===false)throw Error('Applications are closed.');
@@ -247,7 +248,7 @@ export async function applicationWorker(ctx){
  }finally{busy=false;}
 }
 async function updateRecord(ctx,a,stage,first){
- const pub=stage==='public',ch=await channelFor(ctx,pub?'public':'interview',pub?'application-review':'application-records');
+ const pub=stage==='public',ch=pub?await getPublicReviewChannel(ctx):await channelFor(ctx,'interview','application-records');
  const cfg=await getLayout(ctx.db,ch.guildId),allowed=new Set([ctx.client.user.id,...ctx.env.ownerIds,...['Owner','Co-Owner','Trial Moderator','Moderator','Trial Administrator','Administrator','Head Administrator'].map(n=>cfg.roles[n])]);
  if(ch.permissionsFor(ch.guild.roles.everyone)?.has(P.ViewChannel)||ch.permissionOverwrites.cache.some(o=>o.allow.has(P.ViewChannel)&&!allowed.has(o.id)))throw Error('Application record channel is not private. Repair template permissions.');
  const key=pub?'pub_message':'interview_message',sigkey=pub?'pub_signature':'interview_signature';
